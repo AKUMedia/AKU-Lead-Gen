@@ -1,0 +1,570 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+<title>AKU · Лиды</title>
+
+<!-- Telegram Web App -->
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
+
+<!-- Tailwind -->
+<script src="https://cdn.tailwindcss.com"></script>
+<script>
+  tailwind.config = {
+    theme: {
+      extend: {
+        colors: {
+          ink:    '#07080B',
+          panel:  '#13151C',
+          panel2: '#1B1E27',
+          line:   'rgba(255,255,255,0.07)',
+          muted:  '#8B909D',
+          soft:   '#C4C8D2',
+          media:  '#2F6BFF',   // AKU Media — синий
+          auto:   '#8B5CF6',   // AKU Automation — фиолетовый
+          ok:     '#2FD27A',
+          no:     '#FF5C72',
+          regen:  '#FFB23E',
+        },
+        fontFamily: {
+          display: ['"Space Grotesk"', 'Inter', 'system-ui', 'sans-serif'],
+          sans:    ['Inter', 'system-ui', 'sans-serif'],
+        },
+      },
+    },
+  };
+</script>
+
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet" />
+
+<style>
+  :root { --accent: #8B5CF6; }
+  * { -webkit-tap-highlight-color: transparent; }
+  html, body { height: 100%; }
+  body {
+    margin: 0;
+    background: #07080B;
+    color: #F3F4F7;
+    font-family: 'Inter', system-ui, sans-serif;
+    overscroll-behavior: none;
+    -webkit-user-select: none;
+    user-select: none;
+  }
+
+  /* Амбиентное свечение под цвет текущей студии */
+  #glow {
+    position: fixed; inset: 0; z-index: 0; pointer-events: none;
+    background:
+      radial-gradient(120% 70% at 50% -10%, color-mix(in srgb, var(--accent) 26%, transparent) 0%, transparent 60%),
+      radial-gradient(90% 60% at 100% 110%, color-mix(in srgb, var(--accent) 14%, transparent) 0%, transparent 55%);
+    transition: background .5s ease;
+    opacity: .9;
+  }
+
+  .card {
+    will-change: transform, opacity;
+    touch-action: pan-y;
+    backface-visibility: hidden;
+  }
+  .card-anim { transition: transform .42s cubic-bezier(.22,.61,.36,1), opacity .42s ease; }
+
+  .stamp {
+    position: absolute; top: 22px; z-index: 5;
+    font-family: 'Space Grotesk', sans-serif; font-weight: 700;
+    letter-spacing: .12em; font-size: 22px;
+    padding: 8px 16px; border-radius: 12px; border: 2.5px solid currentColor;
+    opacity: 0; transition: opacity .12s ease; text-transform: uppercase;
+  }
+  .stamp-ok { right: 22px; color: #2FD27A; transform: rotate(10deg); }
+  .stamp-no { left: 22px;  color: #FF5C72; transform: rotate(-10deg); }
+
+  .offer-scroll { scrollbar-width: thin; scrollbar-color: rgba(255,255,255,.18) transparent; }
+  .offer-scroll::-webkit-scrollbar { width: 4px; }
+  .offer-scroll::-webkit-scrollbar-thumb { background: rgba(255,255,255,.18); border-radius: 99px; }
+
+  @keyframes spin { to { transform: rotate(360deg); } }
+  .spin { animation: spin .8s linear infinite; }
+
+  @keyframes pop { 0%{transform:translate(-50%,8px) scale(.96);opacity:0} 100%{transform:translate(-50%,0) scale(1);opacity:1} }
+  #toast { animation: pop .22s ease; }
+
+  @keyframes rise { from { opacity:0; transform: translateY(10px) } to { opacity:1; transform:none } }
+  .rise { animation: rise .4s ease both; }
+
+  .btn-press { transition: transform .12s ease, background .2s ease, border-color .2s ease; }
+  .btn-press:active { transform: scale(.93); }
+
+  @media (prefers-reduced-motion: reduce) {
+    .card-anim, .btn-press, #toast, .rise { transition: none !important; animation: none !important; }
+  }
+</style>
+</head>
+
+<body class="font-sans">
+<div id="glow"></div>
+
+<div class="relative z-10 flex flex-col min-h-screen max-w-md mx-auto" style="min-height: 100dvh;">
+
+  <!-- Header -->
+  <header class="flex items-center justify-between px-5 pt-5 pb-3"
+          style="padding-top: max(20px, env(safe-area-inset-top));">
+    <div class="flex items-center gap-2.5">
+      <div class="grid place-items-center w-8 h-8 rounded-xl bg-panel border border-line font-display font-bold text-[13px]"
+           style="color: var(--accent)">AK</div>
+      <div class="leading-tight">
+        <div class="font-display font-bold text-[15px] tracking-tight">AKU · Лиды</div>
+        <div class="text-[11px] text-muted -mt-0.5">Очередь офферов</div>
+      </div>
+    </div>
+    <div id="counter" class="text-[12px] font-medium text-muted tabular-nums bg-panel border border-line rounded-full px-3 py-1.5"></div>
+  </header>
+
+  <!-- Stage -->
+  <main id="stage" class="flex-1 relative px-4 pb-4"></main>
+
+</div>
+
+<!-- Toast -->
+<div id="toast" class="hidden fixed left-1/2 z-50 px-4 py-2.5 rounded-xl text-[13px] font-medium text-white shadow-2xl"
+     style="bottom: max(24px, env(safe-area-inset-bottom)); transform: translateX(-50%); background:#1B1E27; border:1px solid rgba(255,255,255,.1);"></div>
+
+<script>
+/* ============================ КОНФИГ ============================ */
+const WEBHOOK_URL = 'https://hook.eu1.make.com/kmy37f27a1ekac2cqsmlap885zqp2ttw';
+
+/* ============================ TELEGRAM ============================ */
+const tg = window.Telegram && window.Telegram.WebApp ? window.Telegram.WebApp : null;
+try {
+  if (tg) {
+    tg.ready();
+    tg.expand();
+    if (tg.setHeaderColor)     tg.setHeaderColor('#07080B');
+    if (tg.setBackgroundColor) tg.setBackgroundColor('#07080B');
+    if (tg.enableClosingConfirmation) tg.enableClosingConfirmation();
+  }
+} catch (e) {}
+
+function haptic(type) {
+  try {
+    if (!tg || !tg.HapticFeedback) return;
+    if (type === 'ok' || type === 'no' || type === 'warning')
+      tg.HapticFeedback.notificationOccurred(type === 'ok' ? 'success' : type === 'no' ? 'error' : 'warning');
+    else
+      tg.HapticFeedback.impactOccurred(type || 'light');
+  } catch (e) {}
+}
+
+/* ============================ СОСТОЯНИЕ ============================ */
+const State = { leads: [], index: 0, busy: false };
+const stage   = document.getElementById('stage');
+const counter = document.getElementById('counter');
+const glow    = document.getElementById('glow');
+
+const esc = (s) => String(s == null ? '' : s)
+  .replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;')
+  .replace(/"/g,'&quot;').replace(/'/g,'&#39;');
+
+const isAuto   = (s) => /automation/i.test(s || '');
+const accentOf = (s) => isAuto(s) ? '#8B5CF6' : '#2F6BFF';
+
+/* ============================ УТИЛИТЫ ============================ */
+let toastTimer;
+function toast(msg) {
+  const t = document.getElementById('toast');
+  clearTimeout(toastTimer);
+  t.textContent = msg;
+  t.classList.remove('hidden');
+  t.style.animation = 'none'; void t.offsetWidth; t.style.animation = '';
+  toastTimer = setTimeout(() => t.classList.add('hidden'), 2200);
+}
+
+async function copyText(text) {
+  try {
+    if (navigator.clipboard && window.isSecureContext) {
+      await navigator.clipboard.writeText(text);
+      return true;
+    }
+  } catch (e) {}
+  try {
+    const ta = document.createElement('textarea');
+    ta.value = text;
+    ta.style.cssText = 'position:fixed;top:0;left:0;opacity:0';
+    document.body.appendChild(ta);
+    ta.focus(); ta.select();
+    const ok = document.execCommand('copy');
+    document.body.removeChild(ta);
+    return ok;
+  } catch (e) { return false; }
+}
+
+function contactLink(lead) {
+  const raw = lead.Contact || lead.Username || lead.TelegramUsername ||
+              lead.ContactLink || lead.Link || lead.TG || lead.Telegram || '';
+  let s = String(raw).trim();
+  if (!s) return null;
+  if (/^https?:\/\//i.test(s)) return s;
+  s = s.replace(/^@/, '').replace(/^t\.me\//i, '');
+  return s ? 'https://t.me/' + s : null;
+}
+
+function openTg(url) {
+  try {
+    if (tg && tg.openTelegramLink && /(?:^https?:\/\/)?t\.me\//i.test(url)) { tg.openTelegramLink(url); return; }
+    if (tg && tg.openLink) { tg.openLink(url); return; }
+  } catch (e) {}
+  window.open(url, '_blank');
+}
+
+function postAction(row, action) {
+  return fetch(WEBHOOK_URL, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ Row: row, action })
+  });
+}
+
+function normalizeLeads(data) {
+  if (Array.isArray(data)) return data;
+  if (data && Array.isArray(data.leads)) return data.leads;
+  if (data && Array.isArray(data.data))  return data.data;
+  if (data && typeof data === 'object' && (data.Row || data.BusinessName)) return [data];
+  return [];
+}
+
+/* ============================ ЗАГРУЗКА ============================ */
+async function loadLeads() {
+  renderLoading();
+  try {
+    const res = await fetch(WEBHOOK_URL, { method: 'GET', headers: { 'Accept': 'application/json' } });
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    let data;
+    const txt = await res.text();
+    try { data = JSON.parse(txt); } catch { data = txt ? [{ message: txt }] : []; }
+    State.leads = normalizeLeads(data).filter(l => l && (l.BusinessName || l.OfferText || l.Row));
+    State.index = 0;
+    if (!State.leads.length) renderEmpty();
+    else { haptic('light'); renderStack(); }
+  } catch (err) {
+    renderError(err && err.message ? err.message : 'Сеть недоступна');
+  }
+}
+
+/* ============================ ЭКРАНЫ-СОСТОЯНИЯ ============================ */
+function renderLoading() {
+  glow.style.setProperty('--accent', '#8B5CF6');
+  document.documentElement.style.setProperty('--accent', '#8B5CF6');
+  counter.textContent = '';
+  stage.innerHTML = `
+    <div class="absolute inset-0 grid place-items-center px-8">
+      <div class="flex flex-col items-center gap-4 rise">
+        <div class="w-9 h-9 rounded-full border-2 border-line spin" style="border-top-color: var(--accent)"></div>
+        <div class="text-[14px] text-muted">Загружаем лиды…</div>
+      </div>
+    </div>`;
+}
+
+function renderError(msg) {
+  counter.textContent = '';
+  stage.innerHTML = `
+    <div class="absolute inset-0 grid place-items-center px-8 text-center">
+      <div class="rise flex flex-col items-center gap-3 max-w-[280px]">
+        <div class="grid place-items-center w-14 h-14 rounded-2xl bg-panel border border-line text-2xl">⚠️</div>
+        <div class="font-display font-semibold text-[17px]">Не удалось загрузить лиды</div>
+        <div class="text-[13px] text-muted">${esc(msg)}. Проверьте подключение и сценарий Make.</div>
+        <button id="retry" class="btn-press mt-2 px-5 py-2.5 rounded-xl bg-white text-ink font-semibold text-[14px]">Попробовать снова</button>
+      </div>
+    </div>`;
+  document.getElementById('retry').onclick = () => { haptic('light'); loadLeads(); };
+}
+
+function renderEmpty() {
+  counter.textContent = '0 / 0';
+  stage.innerHTML = `
+    <div class="absolute inset-0 grid place-items-center px-8 text-center">
+      <div class="rise flex flex-col items-center gap-3 max-w-[280px]">
+        <div class="grid place-items-center w-14 h-14 rounded-2xl bg-panel border border-line text-2xl">✨</div>
+        <div class="font-display font-semibold text-[17px]">Очередь пуста</div>
+        <div class="text-[13px] text-muted">Все лиды обработаны. Загрузите новые из Google Sheets.</div>
+        <button id="refresh" class="btn-press mt-2 px-5 py-2.5 rounded-xl bg-white text-ink font-semibold text-[14px]">Обновить очередь</button>
+      </div>
+    </div>`;
+  document.getElementById('refresh').onclick = () => { haptic('light'); loadLeads(); };
+}
+
+/* ============================ КАРТОЧКА ============================ */
+function cardMarkup(lead, isTop) {
+  const studio   = lead.Studio || (isAuto(lead.Studio) ? 'AKU Automation' : 'AKU Media');
+  const auto     = isAuto(studio);
+  const accent   = accentOf(studio);
+  const tagBg     = auto ? 'rgba(139,92,246,.16)' : 'rgba(47,107,255,.16)';
+  const tagText   = auto ? '#B79DFF' : '#7FA6FF';
+  const tagBorder = auto ? 'rgba(139,92,246,.35)' : 'rgba(47,107,255,.35)';
+
+  const offer = esc(lead.OfferText || 'Оффер ещё не сгенерирован.');
+
+  return `
+  <div class="card-inner relative h-full rounded-[26px] bg-panel border border-line overflow-hidden flex flex-col"
+       style="box-shadow: 0 24px 60px -24px rgba(0,0,0,.85), inset 0 1px 0 rgba(255,255,255,.04);">
+
+    <div class="stamp stamp-ok js-stamp-ok">Апрув</div>
+    <div class="stamp stamp-no js-stamp-no">Пропуск</div>
+
+    <!-- Верх: студия + гео -->
+    <div class="flex items-center justify-between px-5 pt-5">
+      <span class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-[12px] font-semibold tracking-tight"
+            style="background:${tagBg}; color:${tagText}; border:1px solid ${tagBorder}">
+        <span class="w-1.5 h-1.5 rounded-full" style="background:${accent}"></span>${esc(studio)}
+      </span>
+      <span class="inline-flex items-center gap-1 text-[12px] text-muted font-medium">
+        <span style="opacity:.7">📍</span>${esc(lead.Geo || '—')}
+      </span>
+    </div>
+
+    <!-- Заголовок -->
+    <div class="px-5 pt-4">
+      <h1 class="font-display font-bold text-[24px] leading-[1.1] tracking-tight">${esc(lead.BusinessName || 'Без названия')}</h1>
+      ${lead.Niche ? `<div class="text-[13px] text-soft mt-1 font-medium">${esc(lead.Niche)}</div>` : ''}
+    </div>
+
+    <!-- Точка роста -->
+    <div class="px-5 pt-4">
+      <div class="text-[11px] uppercase tracking-[.14em] font-semibold mb-1.5" style="color:${accent}">Точка роста</div>
+      <p class="text-[13.5px] leading-relaxed text-soft">${esc(lead.LeadProblem || 'Проблема не указана.')}</p>
+    </div>
+
+    <!-- Оффер -->
+    <div class="px-5 pt-4 pb-5 flex-1 flex flex-col min-h-0">
+      <div class="flex items-center justify-between mb-2">
+        <div class="text-[11px] uppercase tracking-[.14em] font-semibold text-muted">Готовый оффер</div>
+        <button class="js-copy btn-press inline-flex items-center gap-1.5 text-[12px] font-semibold px-3 py-1.5 rounded-lg bg-panel2 border border-line text-soft"
+                ${isTop ? '' : 'tabindex="-1"'}>
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+          Копировать
+        </button>
+      </div>
+      <div class="js-offer offer-scroll relative flex-1 min-h-[96px] overflow-y-auto rounded-2xl bg-panel2 border border-line p-4 text-[13.5px] leading-relaxed text-soft whitespace-pre-wrap">${offer}</div>
+    </div>
+  </div>`;
+}
+
+function renderStack() {
+  const lead = State.leads[State.index];
+  if (!lead) { renderEmpty(); return; }
+
+  const accent = accentOf(lead.Studio);
+  glow.style.setProperty('--accent', accent);
+  document.documentElement.style.setProperty('--accent', accent);
+  counter.textContent = (State.index + 1) + ' / ' + State.leads.length;
+
+  const next = State.leads[State.index + 1];
+
+  stage.innerHTML = `
+    <div class="relative h-full flex flex-col">
+      <!-- зона карточек -->
+      <div id="deck" class="relative flex-1 min-h-0">
+        ${next ? `
+        <div class="card absolute inset-0" style="transform: scale(.945) translateY(14px); opacity:.55">
+          ${cardMarkup(next, false)}
+        </div>` : ''}
+        <div id="topcard" class="card absolute inset-0 rise">
+          ${cardMarkup(lead, true)}
+        </div>
+      </div>
+
+      <!-- управление -->
+      <div class="grid grid-cols-3 gap-3 pt-4 pb-1" style="padding-bottom: max(4px, env(safe-area-inset-bottom));">
+        <button id="btn-skip" class="btn-press flex flex-col items-center justify-center gap-1 h-[60px] rounded-2xl bg-panel border border-line">
+          <span class="text-[20px] leading-none">❌</span>
+          <span class="text-[11px] font-semibold text-muted">Пропустить</span>
+        </button>
+        <button id="btn-regen" class="btn-press flex flex-col items-center justify-center gap-1 h-[60px] rounded-2xl bg-panel border border-line">
+          <span class="text-[20px] leading-none">🔄</span>
+          <span class="text-[11px] font-semibold text-muted">Перегенерировать</span>
+        </button>
+        <button id="btn-approve" class="btn-press flex flex-col items-center justify-center gap-1 h-[60px] rounded-2xl font-semibold text-ink"
+                style="background:#2FD27A">
+          <span class="text-[20px] leading-none">✅</span>
+          <span class="text-[11px] font-bold">Апрув</span>
+        </button>
+      </div>
+    </div>`;
+
+  // действия
+  stage.querySelector('.js-copy').onclick = (e) => { e.stopPropagation(); doCopy(lead); };
+  document.getElementById('btn-skip').onclick    = () => flyOut('left',  () => advance());
+  document.getElementById('btn-regen').onclick   = () => doRegenerate(lead);
+  document.getElementById('btn-approve').onclick = () => doApprove(lead);
+
+  bindDrag(document.getElementById('topcard'), lead);
+}
+
+/* ============================ ДЕЙСТВИЯ ============================ */
+async function doCopy(lead) {
+  const ok = await copyText(lead.OfferText || '');
+  haptic(ok ? 'light' : 'warning');
+  toast(ok ? 'Текст скопирован' : 'Не удалось скопировать');
+}
+
+function advance() {
+  State.index++;
+  if (State.index >= State.leads.length) renderEmpty();
+  else renderStack();
+}
+
+async function doApprove(lead) {
+  if (State.busy) return;
+  State.busy = true;
+  haptic('ok');
+
+  const copied = await copyText(lead.OfferText || '');
+  const link = contactLink(lead);
+
+  flyOut('right', async () => {
+    try { await postAction(lead.Row, 'approve'); } catch (e) {}
+    if (link) openTg(link);
+    toast(copied
+      ? (link ? 'Оффер одобрен · текст скопирован' : 'Оффер одобрен · контакт не указан')
+      : 'Оффер одобрен');
+    State.busy = false;
+    advance();
+  });
+}
+
+async function doRegenerate(lead) {
+  if (State.busy) return;
+  State.busy = true;
+  haptic('warning');
+
+  const offerEl = stage.querySelector('#topcard .js-offer');
+  const regenBtn = document.getElementById('btn-regen');
+  if (regenBtn) regenBtn.style.opacity = '.5';
+  if (offerEl) {
+    offerEl.innerHTML = `<div class="absolute inset-0 grid place-items-center">
+      <div class="flex items-center gap-2 text-[13px] text-muted">
+        <div class="w-4 h-4 rounded-full border-2 border-line spin" style="border-top-color: var(--accent)"></div>
+        Перегенерируем оффер…
+      </div></div>`;
+  }
+
+  try { await postAction(lead.Row, 'regenerate'); } catch (e) {}
+
+  // Пытаемся подтянуть обновлённый текст из Sheets (Make обрабатывает асинхронно)
+  const updated = await pollUpdatedOffer(lead, 3, 2200);
+  State.busy = false;
+  if (regenBtn) regenBtn.style.opacity = '';
+
+  if (updated) {
+    lead.OfferText = updated;
+    haptic('ok');
+    toast('Оффер обновлён');
+    renderStack();
+  } else {
+    if (offerEl) offerEl.textContent = lead.OfferText || '';
+    toast('Запрос отправлен · текст обновится после обработки');
+  }
+}
+
+async function pollUpdatedOffer(lead, attempts, delay) {
+  const before = lead.OfferText || '';
+  for (let i = 0; i < attempts; i++) {
+    await new Promise(r => setTimeout(r, delay));
+    try {
+      const res = await fetch(WEBHOOK_URL, { method: 'GET', headers: { 'Accept': 'application/json' } });
+      if (!res.ok) continue;
+      const data = normalizeLeads(JSON.parse(await res.text()));
+      const match = data.find(l => String(l.Row) === String(lead.Row));
+      if (match && match.OfferText && match.OfferText !== before) return match.OfferText;
+    } catch (e) {}
+  }
+  return null;
+}
+
+/* ============================ АНИМАЦИЯ ВЫЛЕТА ============================ */
+function flyOut(dir, done) {
+  const card = document.getElementById('topcard');
+  if (!card) { done && done(); return; }
+  const x = dir === 'right' ? window.innerWidth : -window.innerWidth;
+  const rot = dir === 'right' ? 18 : -18;
+  card.classList.add('card-anim');
+  const stamp = card.querySelector(dir === 'right' ? '.js-stamp-ok' : '.js-stamp-no');
+  if (stamp) stamp.style.opacity = '1';
+  requestAnimationFrame(() => {
+    card.style.transform = `translateX(${x}px) rotate(${rot}deg)`;
+    card.style.opacity = '0';
+  });
+  let called = false;
+  const finish = () => { if (called) return; called = true; done && done(); };
+  card.addEventListener('transitionend', finish, { once: true });
+  setTimeout(finish, 480);
+}
+
+/* ============================ СВАЙП ============================ */
+function bindDrag(card, lead) {
+  if (!card) return;
+  const inner   = card.querySelector('.card-inner');
+  const stampOk = card.querySelector('.js-stamp-ok');
+  const stampNo = card.querySelector('.js-stamp-no');
+  const THRESH  = 110;
+
+  let startX = 0, startY = 0, dx = 0, dy = 0, dragging = false, decided = null;
+
+  const onDown = (e) => {
+    if (e.target.closest('button')) return;          // не перехватываем кнопки
+    if (e.target.closest('.js-offer') && e.target.closest('.js-offer').scrollHeight > e.target.closest('.js-offer').clientHeight) {
+      // позволяем скроллить длинный оффер — но свайп всё равно ловим по горизонтали
+    }
+    dragging = true; decided = null;
+    const p = e.touches ? e.touches[0] : e;
+    startX = p.clientX; startY = p.clientY;
+    card.classList.remove('card-anim');
+  };
+
+  const onMove = (e) => {
+    if (!dragging) return;
+    const p = e.touches ? e.touches[0] : e;
+    dx = p.clientX - startX;
+    dy = p.clientY - startY;
+
+    if (decided === null && (Math.abs(dx) > 8 || Math.abs(dy) > 8))
+      decided = Math.abs(dx) > Math.abs(dy) ? 'x' : 'y';
+    if (decided === 'y') return;                       // вертикальный жест → скролл оффера
+
+    if (e.cancelable) e.preventDefault();
+    const rot = dx / 18;
+    card.style.transform = `translateX(${dx}px) rotate(${rot}deg)`;
+    const prog = Math.min(Math.abs(dx) / THRESH, 1);
+    if (dx > 0) { stampOk.style.opacity = prog; stampNo.style.opacity = 0; }
+    else        { stampNo.style.opacity = prog; stampOk.style.opacity = 0; }
+  };
+
+  const onUp = () => {
+    if (!dragging) return;
+    dragging = false;
+    if (decided === 'x' && Math.abs(dx) > THRESH) {
+      if (dx > 0) doApprove(lead);
+      else flyOut('left', () => advance());
+    } else {
+      card.classList.add('card-anim');
+      card.style.transform = '';
+      stampOk.style.opacity = 0;
+      stampNo.style.opacity = 0;
+    }
+    dx = dy = 0;
+  };
+
+  card.addEventListener('touchstart', onDown, { passive: true });
+  card.addEventListener('touchmove',  onMove, { passive: false });
+  card.addEventListener('touchend',   onUp);
+  card.addEventListener('mousedown',  onDown);
+  window.addEventListener('mousemove', (e) => dragging && onMove(e));
+  window.addEventListener('mouseup',   onUp);
+}
+
+/* ============================ СТАРТ ============================ */
+loadLeads();
+</script>
+</body>
+</html>
