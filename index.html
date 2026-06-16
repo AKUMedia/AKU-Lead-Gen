@@ -15,17 +15,17 @@
     theme: {
       extend: {
         colors: {
-          ink:    '#07080B',
-          panel:  '#13151C',
-          panel2: '#1B1E27',
-          line:   'rgba(255,255,255,0.07)',
-          muted:  '#8B909D',
-          soft:   '#C4C8D2',
-          media:  '#2F6BFF',   // AKU Media — синий
-          auto:   '#8B5CF6',   // AKU Automation — фиолетовый
-          ok:     '#2FD27A',
-          no:     '#FF5C72',
-          regen:  '#FFB23E',
+          ink:    "#07080B",
+          panel:  "#13151C",
+          panel2: "#1B1E27",
+          line:   "rgba(255,255,255,0.07)",
+          muted:  "#8B909D",
+          soft:   "#C4C8D2",
+          media:  "#2F6BFF",   // AKU Media — синий
+          auto:   "#8B5CF6",   // AKU Automation — фиолетовый
+          ok:     "#2FD27A",
+          no:     "#FF5C72",
+          regen:  "#FFB23E",
         },
         fontFamily: {
           display: ['"Space Grotesk"', 'Inter', 'system-ui', 'sans-serif'],
@@ -133,7 +133,8 @@
 
 <script>
 /* ============================ КОНФИГ ============================ */
-const WEBHOOK_URL = 'https://hook.eu1.make.com/kmy37f27a1ekac2cqsmlap885zqp2ttw';
+// Обновленный рабочий вебхук из Make, с которого подтягиваются данные лидов
+const WEBHOOK_URL = 'https://hook.us1.make.com/6mljptn72it7n5e8as1fcc51g3v5a5v5';
 
 /* ============================ TELEGRAM ============================ */
 const tg = window.Telegram && window.Telegram.WebApp ? window.Telegram.WebApp : null;
@@ -141,7 +142,7 @@ try {
   if (tg) {
     tg.ready();
     tg.expand();
-    if (tg.setHeaderColor)     tg.setHeaderColor('#07080B');
+    if (tg.setHeaderColor)      tg.setHeaderColor('#07080B');
     if (tg.setBackgroundColor) tg.setBackgroundColor('#07080B');
     if (tg.enableClosingConfirmation) tg.enableClosingConfirmation();
   }
