@@ -5,10 +5,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
 <title>AKU · Лиды</title>
 
-<!-- Telegram Web App -->
 <script src="https://telegram.org/js/telegram-web-app.js"></script>
 
-<!-- Tailwind -->
 <script src="https://cdn.tailwindcss.com"></script>
 <script>
   tailwind.config = {
@@ -108,7 +106,6 @@
 
 <div class="relative z-10 flex flex-col min-h-screen max-w-md mx-auto" style="min-height: 100dvh;">
 
-  <!-- Header -->
   <header class="flex items-center justify-between px-5 pt-5 pb-3"
           style="padding-top: max(20px, env(safe-area-inset-top));">
     <div class="flex items-center gap-2.5">
@@ -122,12 +119,10 @@
     <div id="counter" class="text-[12px] font-medium text-muted tabular-nums bg-panel border border-line rounded-full px-3 py-1.5"></div>
   </header>
 
-  <!-- Stage -->
   <main id="stage" class="flex-1 relative px-4 pb-4"></main>
 
 </div>
 
-<!-- Toast -->
 <div id="toast" class="hidden fixed left-1/2 z-50 px-4 py-2.5 rounded-xl text-[13px] font-medium text-white shadow-2xl"
      style="bottom: max(24px, env(safe-area-inset-bottom)); transform: translateX(-50%); background:#1B1E27; border:1px solid rgba(255,255,255,.1);"></div>
 
@@ -202,8 +197,9 @@ async function copyText(text) {
 }
 
 function contactLink(lead) {
-  const raw = lead.Contact || lead.Username || lead.TelegramUsername ||
-              lead.ContactLink || lead.Link || lead.TG || lead.Telegram || '';
+  if (!lead) return null;
+  const raw = lead.Contact || lead.contact || lead.Username || lead.username || 
+              lead.TelegramUsername || lead.ContactLink || lead.Link || lead.TG || lead.Telegram || '';
   let s = String(raw).trim();
   if (!s) return null;
   if (/^https?:\/\//i.test(s)) return s;
@@ -231,7 +227,7 @@ function normalizeLeads(data) {
   if (Array.isArray(data)) return data;
   if (data && Array.isArray(data.leads)) return data.leads;
   if (data && Array.isArray(data.data))  return data.data;
-  if (data && typeof data === 'object' && (data.Row || data.BusinessName)) return [data];
+  if (data && typeof data === 'object' && (data.Row || data.row || data.BusinessName || data.businessname)) return [data];
   return [];
 }
 
@@ -244,7 +240,8 @@ async function loadLeads() {
     let data;
     const txt = await res.text();
     try { data = JSON.parse(txt); } catch { data = txt ? [{ message: txt }] : []; }
-    State.leads = normalizeLeads(data).filter(l => l && (l.BusinessName || l.OfferText || l.Row));
+    // Фиксим фильтрацию: убираем проверку на конкретный статус, так как Make отдает уже отфильтрованные данные
+    State.leads = normalizeLeads(data).filter(l => l && (l.BusinessName || l.businessname || l.OfferText || l.offertext || l.Row || l.row));
     State.index = 0;
     if (!State.leads.length) renderEmpty();
     else { haptic('light'); renderStack(); }
@@ -289,7 +286,7 @@ function renderEmpty() {
         <div class="grid place-items-center w-14 h-14 rounded-2xl bg-panel border border-line text-2xl">✨</div>
         <div class="font-display font-semibold text-[17px]">Очередь пуста</div>
         <div class="text-[13px] text-muted">Все лиды обработаны. Загрузите новые из Google Sheets.</div>
-        <button id="refresh" class="btn-press mt-2 px-5 py-2.5 rounded-xl bg-white text-ink font-semibold text-[14px]">Обновить очередь</button>
+        <button id="refresh" class="btn-press mt-2 px-5 py-2.5 rounded-xl bg-white text-ink font-semibold text-[14px]">Обновить queue</button>
       </div>
     </div>`;
   document.getElementById('refresh').onclick = () => { haptic('light'); loadLeads(); };
@@ -297,14 +294,23 @@ function renderEmpty() {
 
 /* ============================ КАРТОЧКА ============================ */
 function cardMarkup(lead, isTop) {
-  const studio   = lead.Studio || (isAuto(lead.Studio) ? 'AKU Automation' : 'AKU Media');
-  const auto     = isAuto(studio);
-  const accent   = accentOf(studio);
+  if (!lead) return '';
+  // Защита от разного регистра ключей (для полной совместимости с Make)
+  const vStudio       = lead.Studio || lead.studio || '';
+  const vBusinessName = lead.BusinessName || lead.businessname || 'Без названия';
+  const vGeo          = lead.Geo || lead.geo || '—';
+  const vNiche         = lead.Niche || lead.niche || '';
+  const vLeadProblem  = lead.LeadProblem || lead.leadproblem || 'Проблема не указана.';
+  const vOfferText    = lead.OfferText || lead.offertext || 'Оффер ещё не сгенерирован.';
+
+  const studio    = vStudio || (isAuto(vStudio) ? 'AKU Automation' : 'AKU Media');
+  const auto      = isAuto(studio);
+  const accent    = accentOf(studio);
   const tagBg     = auto ? 'rgba(139,92,246,.16)' : 'rgba(47,107,255,.16)';
   const tagText   = auto ? '#B79DFF' : '#7FA6FF';
   const tagBorder = auto ? 'rgba(139,92,246,.35)' : 'rgba(47,107,255,.35)';
 
-  const offer = esc(lead.OfferText || 'Оффер ещё не сгенерирован.');
+  const offer = esc(vOfferText);
 
   return `
   <div class="card-inner relative h-full rounded-[26px] bg-panel border border-line overflow-hidden flex flex-col"
@@ -313,30 +319,26 @@ function cardMarkup(lead, isTop) {
     <div class="stamp stamp-ok js-stamp-ok">Апрув</div>
     <div class="stamp stamp-no js-stamp-no">Пропуск</div>
 
-    <!-- Верх: студия + гео -->
     <div class="flex items-center justify-between px-5 pt-5">
       <span class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-[12px] font-semibold tracking-tight"
             style="background:${tagBg}; color:${tagText}; border:1px solid ${tagBorder}">
         <span class="w-1.5 h-1.5 rounded-full" style="background:${accent}"></span>${esc(studio)}
       </span>
       <span class="inline-flex items-center gap-1 text-[12px] text-muted font-medium">
-        <span style="opacity:.7">📍</span>${esc(lead.Geo || '—')}
+        <span style="opacity:.7">📍</span>${esc(vGeo)}
       </span>
     </div>
 
-    <!-- Заголовок -->
     <div class="px-5 pt-4">
-      <h1 class="font-display font-bold text-[24px] leading-[1.1] tracking-tight">${esc(lead.BusinessName || 'Без названия')}</h1>
-      ${lead.Niche ? `<div class="text-[13px] text-soft mt-1 font-medium">${esc(lead.Niche)}</div>` : ''}
+      <h1 class="font-display font-bold text-[24px] leading-[1.1] tracking-tight">${esc(vBusinessName)}</h1>
+      ${vNiche ? `<div class="text-[13px] text-soft mt-1 font-medium">${esc(vNiche)}</div>` : ''}
     </div>
 
-    <!-- Точка роста -->
     <div class="px-5 pt-4">
       <div class="text-[11px] uppercase tracking-[.14em] font-semibold mb-1.5" style="color:${accent}">Точка роста</div>
-      <p class="text-[13.5px] leading-relaxed text-soft">${esc(lead.LeadProblem || 'Проблема не указана.')}</p>
+      <p class="text-[13.5px] leading-relaxed text-soft">${esc(vLeadProblem)}</p>
     </div>
 
-    <!-- Оффер -->
     <div class="px-5 pt-4 pb-5 flex-1 flex flex-col min-h-0">
       <div class="flex items-center justify-between mb-2">
         <div class="text-[11px] uppercase tracking-[.14em] font-semibold text-muted">Готовый оффер</div>
@@ -355,7 +357,8 @@ function renderStack() {
   const lead = State.leads[State.index];
   if (!lead) { renderEmpty(); return; }
 
-  const accent = accentOf(lead.Studio);
+  const studio = lead.Studio || lead.studio || '';
+  const accent = accentOf(studio);
   glow.style.setProperty('--accent', accent);
   document.documentElement.style.setProperty('--accent', accent);
   counter.textContent = (State.index + 1) + ' / ' + State.leads.length;
@@ -364,7 +367,6 @@ function renderStack() {
 
   stage.innerHTML = `
     <div class="relative h-full flex flex-col">
-      <!-- зона карточек -->
       <div id="deck" class="relative flex-1 min-h-0">
         ${next ? `
         <div class="card absolute inset-0" style="transform: scale(.945) translateY(14px); opacity:.55">
@@ -375,7 +377,6 @@ function renderStack() {
         </div>
       </div>
 
-      <!-- управление -->
       <div class="grid grid-cols-3 gap-3 pt-4 pb-1" style="padding-bottom: max(4px, env(safe-area-inset-bottom));">
         <button id="btn-skip" class="btn-press flex flex-col items-center justify-center gap-1 h-[60px] rounded-2xl bg-panel border border-line">
           <span class="text-[20px] leading-none">❌</span>
@@ -404,7 +405,9 @@ function renderStack() {
 
 /* ============================ ДЕЙСТВИЯ ============================ */
 async function doCopy(lead) {
-  const ok = await copyText(lead.OfferText || '');
+  if (!lead) return;
+  const offerText = lead.OfferText || lead.offertext || '';
+  const ok = await copyText(offerText);
   haptic(ok ? 'light' : 'warning');
   toast(ok ? 'Текст скопирован' : 'Не удалось скопировать');
 }
@@ -416,15 +419,17 @@ function advance() {
 }
 
 async function doApprove(lead) {
-  if (State.busy) return;
+  if (State.busy || !lead) return;
   State.busy = true;
   haptic('ok');
 
-  const copied = await copyText(lead.OfferText || '');
+  const offerText = lead.OfferText || lead.offertext || '';
+  const rowId = lead.Row || lead.row;
+  const copied = await copyText(offerText);
   const link = contactLink(lead);
 
   flyOut('right', async () => {
-    try { await postAction(lead.Row, 'approve'); } catch (e) {}
+    try { if (rowId) await postAction(rowId, 'approve'); } catch (e) {}
     if (link) openTg(link);
     toast(copied
       ? (link ? 'Оффер одобрен · текст скопирован' : 'Оффер одобрен · контакт не указан')
@@ -435,10 +440,11 @@ async function doApprove(lead) {
 }
 
 async function doRegenerate(lead) {
-  if (State.busy) return;
+  if (State.busy || !lead) return;
   State.busy = true;
   haptic('warning');
 
+  const rowId = lead.Row || lead.row;
   const offerEl = stage.querySelector('#topcard .js-offer');
   const regenBtn = document.getElementById('btn-regen');
   if (regenBtn) regenBtn.style.opacity = '.5';
@@ -450,7 +456,7 @@ async function doRegenerate(lead) {
       </div></div>`;
   }
 
-  try { await postAction(lead.Row, 'regenerate'); } catch (e) {}
+  try { if (rowId) await postAction(rowId, 'regenerate'); } catch (e) {}
 
   // Пытаемся подтянуть обновлённый текст из Sheets (Make обрабатывает асинхронно)
   const updated = await pollUpdatedOffer(lead, 3, 2200);
@@ -458,26 +464,30 @@ async function doRegenerate(lead) {
   if (regenBtn) regenBtn.style.opacity = '';
 
   if (updated) {
-    lead.OfferText = updated;
+    if (lead.OfferText) lead.OfferText = updated;
+    if (lead.offertext) lead.offertext = updated;
     haptic('ok');
     toast('Оффер обновлён');
     renderStack();
   } else {
-    if (offerEl) offerEl.textContent = lead.OfferText || '';
+    if (offerEl) offerEl.textContent = lead.OfferText || lead.offertext || '';
     toast('Запрос отправлен · текст обновится после обработки');
   }
 }
 
 async function pollUpdatedOffer(lead, attempts, delay) {
-  const before = lead.OfferText || '';
+  if (!lead) return null;
+  const before = lead.OfferText || lead.offertext || '';
+  const rowId = lead.Row || lead.row;
   for (let i = 0; i < attempts; i++) {
     await new Promise(r => setTimeout(r, delay));
     try {
       const res = await fetch(WEBHOOK_URL, { method: 'GET', headers: { 'Accept': 'application/json' } });
       if (!res.ok) continue;
       const data = normalizeLeads(JSON.parse(await res.text()));
-      const match = data.find(l => String(l.Row) === String(lead.Row));
-      if (match && match.OfferText && match.OfferText !== before) return match.OfferText;
+      const match = data.find(l => String(l.Row || l.row) === String(rowId));
+      const matchOffer = match ? (match.OfferText || match.offertext) : null;
+      if (match && matchOffer && matchOffer !== before) return matchOffer;
     } catch (e) {}
   }
   return null;
