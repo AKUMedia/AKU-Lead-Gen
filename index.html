@@ -5,25 +5,27 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
 <title>AKU · Лиды</title>
 
+<!-- Telegram Web App -->
 <script src="https://telegram.org/js/telegram-web-app.js"></script>
 
+<!-- Tailwind -->
 <script src="https://cdn.tailwindcss.com"></script>
 <script>
   tailwind.config = {
     theme: {
       extend: {
         colors: {
-          ink:    "#07080B",
-          panel:  "#13151C",
+          ink:     "#07080B",
+          panel:   "#13151C",
           panel2: "#1B1E27",
-          line:   "rgba(255,255,255,0.07)",
-          muted:  "#8B909D",
-          soft:   "#C4C8D2",
-          media:  "#2F6BFF",   // AKU Media — синий
-          auto:   "#8B5CF6",   // AKU Automation — фиолетовый
-          ok:     "#2FD27A",
-          no:     "#FF5C72",
-          regen:  "#FFB23E",
+          line:    "rgba(255,255,255,0.07)",
+          muted:   "#8B909D",
+          soft:    "#C4C8D2",
+          media:   "#2F6BFF",   // AKU Media — синий
+          auto:    "#8B5CF6",   // AKU Automation — фиолетовый
+          ok:      "#2FD27A",
+          no:      "#FF5C72",
+          regen:   "#FFB23E",
         },
         fontFamily: {
           display: ['"Space Grotesk"', 'Inter', 'system-ui', 'sans-serif'],
@@ -40,16 +42,28 @@
 
 <style>
   :root { --accent: #8B5CF6; }
-  * { -webkit-tap-highlight-color: transparent; }
-  html, body { height: 100%; }
+  * { -webkit-tap-highlight-color: transparent; box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
   body {
-    margin: 0;
     background: #07080B;
     color: #F3F4F7;
     font-family: 'Inter', system-ui, sans-serif;
     overscroll-behavior: none;
     -webkit-user-select: none;
     user-select: none;
+  }
+
+  /* Корень приложения: реальная высота вьюпорта, без процентных цепочек */
+  #app {
+    display: flex;
+    flex-direction: column;
+    height: 100vh;            /* фолбек для старых WebView */
+    height: 100dvh;           /* динамическая высота под Telegram */
+    width: 100%;
+    max-width: 28rem;         /* ~max-w-md */
+    margin: 0 auto;
+    position: relative;
+    z-index: 10;
   }
 
   /* Амбиентное свечение под цвет текущей студии */
@@ -64,7 +78,7 @@
 
   .card {
     will-change: transform, opacity;
-    touch-action: pan-y;
+    touch-action: pan-y;          /* вертикаль отдаём нативному скроллу, горизонталь ловим сами */
     backface-visibility: hidden;
   }
   .card-anim { transition: transform .42s cubic-bezier(.22,.61,.36,1), opacity .42s ease; }
@@ -79,7 +93,12 @@
   .stamp-ok { right: 22px; color: #2FD27A; transform: rotate(10deg); }
   .stamp-no { left: 22px;  color: #FF5C72; transform: rotate(-10deg); }
 
-  .offer-scroll { scrollbar-width: thin; scrollbar-color: rgba(255,255,255,.18) transparent; }
+  .offer-scroll {
+    -webkit-overflow-scrolling: touch;
+    overscroll-behavior: contain;
+    scrollbar-width: thin;
+    scrollbar-color: rgba(255,255,255,.18) transparent;
+  }
   .offer-scroll::-webkit-scrollbar { width: 4px; }
   .offer-scroll::-webkit-scrollbar-thumb { background: rgba(255,255,255,.18); border-radius: 99px; }
 
@@ -104,9 +123,11 @@
 <body class="font-sans">
 <div id="glow"></div>
 
-<div class="relative z-10 flex flex-col min-h-screen max-w-md mx-auto" style="min-height: 100dvh;">
+<!-- Корень: фиксированная высота вьюпорта, дальше всё на flex -->
+<div id="app">
 
-  <header class="flex items-center justify-between px-5 pt-5 pb-3"
+  <!-- Header (flex-none) -->
+  <header class="flex items-center justify-between px-5 pt-5 pb-3 shrink-0"
           style="padding-top: max(20px, env(safe-area-inset-top));">
     <div class="flex items-center gap-2.5">
       <div class="grid place-items-center w-8 h-8 rounded-xl bg-panel border border-line font-display font-bold text-[13px]"
@@ -119,17 +140,19 @@
     <div id="counter" class="text-[12px] font-medium text-muted tabular-nums bg-panel border border-line rounded-full px-3 py-1.5"></div>
   </header>
 
-  <main id="stage" class="flex-1 relative px-4 pb-4"></main>
+  <!-- Stage: тянется на остаток, сам — flex-колонка с min-h-0 -->
+  <main id="stage" class="relative flex-1 min-h-0 flex flex-col px-4 pb-4"></main>
 
 </div>
 
+<!-- Toast -->
 <div id="toast" class="hidden fixed left-1/2 z-50 px-4 py-2.5 rounded-xl text-[13px] font-medium text-white shadow-2xl"
      style="bottom: max(24px, env(safe-area-inset-bottom)); transform: translateX(-50%); background:#1B1E27; border:1px solid rgba(255,255,255,.1);"></div>
 
 <script>
 /* ============================ КОНФИГ ============================ */
-// Обновленный рабочий вебхук из Make, с которого подтягиваются данные лидов
 const WEBHOOK_URL = 'https://hook.eu1.make.com/kmy37f27a1ekac2cqsmlap885zqp2ttw';
+const SWIPE_THRESHOLD = 110;   // px горизонтального смещения для срабатывания свайпа
 
 /* ============================ TELEGRAM ============================ */
 const tg = window.Telegram && window.Telegram.WebApp ? window.Telegram.WebApp : null;
@@ -137,8 +160,8 @@ try {
   if (tg) {
     tg.ready();
     tg.expand();
-    if (tg.setHeaderColor)      tg.setHeaderColor('#07080B');
-    if (tg.setBackgroundColor) tg.setBackgroundColor('#07080B');
+    if (tg.setHeaderColor)            tg.setHeaderColor('#07080B');
+    if (tg.setBackgroundColor)        tg.setBackgroundColor('#07080B');
     if (tg.enableClosingConfirmation) tg.enableClosingConfirmation();
   }
 } catch (e) {}
@@ -162,6 +185,30 @@ const glow    = document.getElementById('glow');
 const esc = (s) => String(s == null ? '' : s)
   .replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;')
   .replace(/"/g,'&quot;').replace(/'/g,'&#39;');
+
+/* Универсальный геттер поля: ловит любой регистр ключей из Make */
+function field(lead, names, fallback) {
+  if (!lead) return fallback;
+  for (const n of names) {
+    if (lead[n] !== undefined && lead[n] !== null && lead[n] !== '') return lead[n];
+  }
+  // последний шанс — поиск без учёта регистра
+  const lower = {};
+  for (const k in lead) lower[k.toLowerCase()] = lead[k];
+  for (const n of names) {
+    const v = lower[n.toLowerCase()];
+    if (v !== undefined && v !== null && v !== '') return v;
+  }
+  return fallback;
+}
+
+const getRow      = (l) => field(l, ['Row','row','ROW'], '');
+const getStudio   = (l) => field(l, ['Studio','studio'], '');
+const getBusiness = (l) => field(l, ['BusinessName','businessname','business_name','Business'], 'Без названия');
+const getGeo      = (l) => field(l, ['Geo','geo','Location','location'], '—');
+const getNiche    = (l) => field(l, ['Niche','niche'], '');
+const getProblem  = (l) => field(l, ['LeadProblem','leadproblem','lead_problem','Problem'], 'Проблема не указана.');
+const getOffer    = (l) => field(l, ['OfferText','offertext','offer_text','Offer'], 'Оффер ещё не сгенерирован.');
 
 const isAuto   = (s) => /automation/i.test(s || '');
 const accentOf = (s) => isAuto(s) ? '#8B5CF6' : '#2F6BFF';
@@ -197,9 +244,8 @@ async function copyText(text) {
 }
 
 function contactLink(lead) {
-  if (!lead) return null;
-  const raw = lead.Contact || lead.contact || lead.Username || lead.username || 
-              lead.TelegramUsername || lead.ContactLink || lead.Link || lead.TG || lead.Telegram || '';
+  const raw = field(lead, ['Contact','contact','Username','username','TelegramUsername',
+                           'ContactLink','Link','link','TG','tg','Telegram','telegram'], '');
   let s = String(raw).trim();
   if (!s) return null;
   if (/^https?:\/\//i.test(s)) return s;
@@ -227,7 +273,10 @@ function normalizeLeads(data) {
   if (Array.isArray(data)) return data;
   if (data && Array.isArray(data.leads)) return data.leads;
   if (data && Array.isArray(data.data))  return data.data;
-  if (data && typeof data === 'object' && (data.Row || data.row || data.BusinessName || data.businessname)) return [data];
+  if (data && typeof data === 'object') {
+    const keys = Object.keys(data).map(k => k.toLowerCase());
+    if (keys.includes('row') || keys.includes('businessname') || keys.includes('offertext')) return [data];
+  }
   return [];
 }
 
@@ -240,8 +289,11 @@ async function loadLeads() {
     let data;
     const txt = await res.text();
     try { data = JSON.parse(txt); } catch { data = txt ? [{ message: txt }] : []; }
-    // Фиксим фильтрацию: убираем проверку на конкретный статус, так как Make отдает уже отфильтрованные данные
-    State.leads = normalizeLeads(data).filter(l => l && (l.BusinessName || l.businessname || l.OfferText || l.offertext || l.Row || l.row));
+    State.leads = normalizeLeads(data).filter(l => {
+      if (!l || typeof l !== 'object') return false;
+      const keys = Object.keys(l).map(k => k.toLowerCase());
+      return keys.includes('businessname') || keys.includes('offertext') || keys.includes('row');
+    });
     State.index = 0;
     if (!State.leads.length) renderEmpty();
     else { haptic('light'); renderStack(); }
@@ -256,7 +308,7 @@ function renderLoading() {
   document.documentElement.style.setProperty('--accent', '#8B5CF6');
   counter.textContent = '';
   stage.innerHTML = `
-    <div class="absolute inset-0 grid place-items-center px-8">
+    <div class="absolute inset-0 grid place-items-center px-8" style="padding-top: env(safe-area-inset-top);">
       <div class="flex flex-col items-center gap-4 rise">
         <div class="w-9 h-9 rounded-full border-2 border-line spin" style="border-top-color: var(--accent)"></div>
         <div class="text-[14px] text-muted">Загружаем лиды…</div>
@@ -267,7 +319,7 @@ function renderLoading() {
 function renderError(msg) {
   counter.textContent = '';
   stage.innerHTML = `
-    <div class="absolute inset-0 grid place-items-center px-8 text-center">
+    <div class="absolute inset-0 grid place-items-center px-8 text-center" style="padding-top: env(safe-area-inset-top);">
       <div class="rise flex flex-col items-center gap-3 max-w-[280px]">
         <div class="grid place-items-center w-14 h-14 rounded-2xl bg-panel border border-line text-2xl">⚠️</div>
         <div class="font-display font-semibold text-[17px]">Не удалось загрузить лиды</div>
@@ -281,12 +333,12 @@ function renderError(msg) {
 function renderEmpty() {
   counter.textContent = '0 / 0';
   stage.innerHTML = `
-    <div class="absolute inset-0 grid place-items-center px-8 text-center">
+    <div class="absolute inset-0 grid place-items-center px-8 text-center" style="padding-top: env(safe-area-inset-top);">
       <div class="rise flex flex-col items-center gap-3 max-w-[280px]">
         <div class="grid place-items-center w-14 h-14 rounded-2xl bg-panel border border-line text-2xl">✨</div>
         <div class="font-display font-semibold text-[17px]">Очередь пуста</div>
         <div class="text-[13px] text-muted">Все лиды обработаны. Загрузите новые из Google Sheets.</div>
-        <button id="refresh" class="btn-press mt-2 px-5 py-2.5 rounded-xl bg-white text-ink font-semibold text-[14px]">Обновить queue</button>
+        <button id="refresh" class="btn-press mt-2 px-5 py-2.5 rounded-xl bg-white text-ink font-semibold text-[14px]">Обновить очередь</button>
       </div>
     </div>`;
   document.getElementById('refresh').onclick = () => { haptic('light'); loadLeads(); };
@@ -295,31 +347,30 @@ function renderEmpty() {
 /* ============================ КАРТОЧКА ============================ */
 function cardMarkup(lead, isTop) {
   if (!lead) return '';
-  // Защита от разного регистра ключей (для полной совместимости с Make)
-  const vStudio       = lead.Studio || lead.studio || '';
-  const vBusinessName = lead.BusinessName || lead.businessname || 'Без названия';
-  const vGeo          = lead.Geo || lead.geo || '—';
-  const vNiche         = lead.Niche || lead.niche || '';
-  const vLeadProblem  = lead.LeadProblem || lead.leadproblem || 'Проблема не указана.';
-  const vOfferText    = lead.OfferText || lead.offertext || 'Оффер ещё не сгенерирован.';
 
-  const studio    = vStudio || (isAuto(vStudio) ? 'AKU Automation' : 'AKU Media');
+  const vStudio   = getStudio(lead);
+  const vBusiness = getBusiness(lead);
+  const vGeo      = getGeo(lead);
+  const vNiche    = getNiche(lead);
+  const vProblem  = getProblem(lead);
+  const vOffer    = getOffer(lead);
+
+  const studio    = vStudio || 'AKU Media';
   const auto      = isAuto(studio);
   const accent    = accentOf(studio);
   const tagBg     = auto ? 'rgba(139,92,246,.16)' : 'rgba(47,107,255,.16)';
   const tagText   = auto ? '#B79DFF' : '#7FA6FF';
   const tagBorder = auto ? 'rgba(139,92,246,.35)' : 'rgba(47,107,255,.35)';
 
-  const offer = esc(vOfferText);
-
   return `
-  <div class="card-inner relative h-full rounded-[26px] bg-panel border border-line overflow-hidden flex flex-col"
+  <div class="card-inner relative w-full h-full rounded-[26px] bg-panel border border-line overflow-hidden flex flex-col"
        style="box-shadow: 0 24px 60px -24px rgba(0,0,0,.85), inset 0 1px 0 rgba(255,255,255,.04);">
 
     <div class="stamp stamp-ok js-stamp-ok">Апрув</div>
     <div class="stamp stamp-no js-stamp-no">Пропуск</div>
 
-    <div class="flex items-center justify-between px-5 pt-5">
+    <!-- Верх: студия + гео (не сжимается) -->
+    <div class="flex items-center justify-between px-5 pt-5 shrink-0">
       <span class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-[12px] font-semibold tracking-tight"
             style="background:${tagBg}; color:${tagText}; border:1px solid ${tagBorder}">
         <span class="w-1.5 h-1.5 rounded-full" style="background:${accent}"></span>${esc(studio)}
@@ -329,18 +380,21 @@ function cardMarkup(lead, isTop) {
       </span>
     </div>
 
-    <div class="px-5 pt-4">
-      <h1 class="font-display font-bold text-[24px] leading-[1.1] tracking-tight">${esc(vBusinessName)}</h1>
+    <!-- Заголовок -->
+    <div class="px-5 pt-4 shrink-0">
+      <h1 class="font-display font-bold text-[24px] leading-[1.1] tracking-tight">${esc(vBusiness)}</h1>
       ${vNiche ? `<div class="text-[13px] text-soft mt-1 font-medium">${esc(vNiche)}</div>` : ''}
     </div>
 
-    <div class="px-5 pt-4">
+    <!-- Точка роста -->
+    <div class="px-5 pt-4 shrink-0">
       <div class="text-[11px] uppercase tracking-[.14em] font-semibold mb-1.5" style="color:${accent}">Точка роста</div>
-      <p class="text-[13.5px] leading-relaxed text-soft">${esc(vLeadProblem)}</p>
+      <p class="text-[13.5px] leading-relaxed text-soft">${esc(vProblem)}</p>
     </div>
 
-    <div class="px-5 pt-4 pb-5 flex-1 flex flex-col min-h-0">
-      <div class="flex items-center justify-between mb-2">
+    <!-- Оффер (занимает остаток, внутри — скролл) -->
+    <div class="px-5 pt-4 pb-5 flex-1 min-h-0 flex flex-col">
+      <div class="flex items-center justify-between mb-2 shrink-0">
         <div class="text-[11px] uppercase tracking-[.14em] font-semibold text-muted">Готовый оффер</div>
         <button class="js-copy btn-press inline-flex items-center gap-1.5 text-[12px] font-semibold px-3 py-1.5 rounded-lg bg-panel2 border border-line text-soft"
                 ${isTop ? '' : 'tabindex="-1"'}>
@@ -348,7 +402,7 @@ function cardMarkup(lead, isTop) {
           Копировать
         </button>
       </div>
-      <div class="js-offer offer-scroll relative flex-1 min-h-[96px] overflow-y-auto rounded-2xl bg-panel2 border border-line p-4 text-[13.5px] leading-relaxed text-soft whitespace-pre-wrap">${offer}</div>
+      <div class="js-offer offer-scroll flex-1 min-h-[96px] overflow-y-auto rounded-2xl bg-panel2 border border-line p-4 text-[13.5px] leading-relaxed text-soft whitespace-pre-wrap">${esc(vOffer)}</div>
     </div>
   </div>`;
 }
@@ -357,16 +411,16 @@ function renderStack() {
   const lead = State.leads[State.index];
   if (!lead) { renderEmpty(); return; }
 
-  const studio = lead.Studio || lead.studio || '';
-  const accent = accentOf(studio);
+  const accent = accentOf(getStudio(lead));
   glow.style.setProperty('--accent', accent);
   document.documentElement.style.setProperty('--accent', accent);
   counter.textContent = (State.index + 1) + ' / ' + State.leads.length;
 
   const next = State.leads[State.index + 1];
 
+  // Вся цепочка высоты на flexbox: deck гарантированно получает остаток места
   stage.innerHTML = `
-    <div class="relative h-full flex flex-col">
+    <div class="flex-1 min-h-0 flex flex-col">
       <div id="deck" class="relative flex-1 min-h-0">
         ${next ? `
         <div class="card absolute inset-0" style="transform: scale(.945) translateY(14px); opacity:.55">
@@ -377,7 +431,7 @@ function renderStack() {
         </div>
       </div>
 
-      <div class="grid grid-cols-3 gap-3 pt-4 pb-1" style="padding-bottom: max(4px, env(safe-area-inset-bottom));">
+      <div class="grid grid-cols-3 gap-3 pt-4 pb-1 shrink-0" style="padding-bottom: max(4px, env(safe-area-inset-bottom));">
         <button id="btn-skip" class="btn-press flex flex-col items-center justify-center gap-1 h-[60px] rounded-2xl bg-panel border border-line">
           <span class="text-[20px] leading-none">❌</span>
           <span class="text-[11px] font-semibold text-muted">Пропустить</span>
@@ -405,9 +459,7 @@ function renderStack() {
 
 /* ============================ ДЕЙСТВИЯ ============================ */
 async function doCopy(lead) {
-  if (!lead) return;
-  const offerText = lead.OfferText || lead.offertext || '';
-  const ok = await copyText(offerText);
+  const ok = await copyText(getOffer(lead));
   haptic(ok ? 'light' : 'warning');
   toast(ok ? 'Текст скопирован' : 'Не удалось скопировать');
 }
@@ -423,13 +475,12 @@ async function doApprove(lead) {
   State.busy = true;
   haptic('ok');
 
-  const offerText = lead.OfferText || lead.offertext || '';
-  const rowId = lead.Row || lead.row;
-  const copied = await copyText(offerText);
-  const link = contactLink(lead);
+  const row    = getRow(lead);
+  const copied = await copyText(getOffer(lead));
+  const link   = contactLink(lead);
 
   flyOut('right', async () => {
-    try { if (rowId) await postAction(rowId, 'approve'); } catch (e) {}
+    try { if (row !== '') await postAction(row, 'approve'); } catch (e) {}
     if (link) openTg(link);
     toast(copied
       ? (link ? 'Оффер одобрен · текст скопирован' : 'Оффер одобрен · контакт не указан')
@@ -444,50 +495,51 @@ async function doRegenerate(lead) {
   State.busy = true;
   haptic('warning');
 
-  const rowId = lead.Row || lead.row;
-  const offerEl = stage.querySelector('#topcard .js-offer');
+  const row = getRow(lead);
+  const offerEl  = stage.querySelector('#topcard .js-offer');
   const regenBtn = document.getElementById('btn-regen');
   if (regenBtn) regenBtn.style.opacity = '.5';
   if (offerEl) {
-    offerEl.innerHTML = `<div class="absolute inset-0 grid place-items-center">
+    offerEl.innerHTML = `<div class="h-full grid place-items-center">
       <div class="flex items-center gap-2 text-[13px] text-muted">
         <div class="w-4 h-4 rounded-full border-2 border-line spin" style="border-top-color: var(--accent)"></div>
         Перегенерируем оффер…
       </div></div>`;
   }
 
-  try { if (rowId) await postAction(rowId, 'regenerate'); } catch (e) {}
+  try { if (row !== '') await postAction(row, 'regenerate'); } catch (e) {}
 
-  // Пытаемся подтянуть обновлённый текст из Sheets (Make обрабатывает асинхронно)
+  // Make обрабатывает асинхронно — пробуем подтянуть обновлённый текст из Sheets
   const updated = await pollUpdatedOffer(lead, 3, 2200);
   State.busy = false;
   if (regenBtn) regenBtn.style.opacity = '';
 
   if (updated) {
-    if (lead.OfferText) lead.OfferText = updated;
-    if (lead.offertext) lead.offertext = updated;
+    // обновляем корректный регистр ключа, чтобы геттер увидел новый текст
+    if ('OfferText' in lead) { lead.OfferText = updated; } else { lead.offertext = updated; }
     haptic('ok');
     toast('Оффер обновлён');
     renderStack();
   } else {
-    if (offerEl) offerEl.textContent = lead.OfferText || lead.offertext || '';
+    if (offerEl) offerEl.textContent = getOffer(lead);
     toast('Запрос отправлен · текст обновится после обработки');
   }
 }
 
 async function pollUpdatedOffer(lead, attempts, delay) {
-  if (!lead) return null;
-  const before = lead.OfferText || lead.offertext || '';
-  const rowId = lead.Row || lead.row;
+  const before = getOffer(lead);
+  const row = getRow(lead);
   for (let i = 0; i < attempts; i++) {
     await new Promise(r => setTimeout(r, delay));
     try {
       const res = await fetch(WEBHOOK_URL, { method: 'GET', headers: { 'Accept': 'application/json' } });
       if (!res.ok) continue;
       const data = normalizeLeads(JSON.parse(await res.text()));
-      const match = data.find(l => String(l.Row || l.row) === String(rowId));
-      const matchOffer = match ? (match.OfferText || match.offertext) : null;
-      if (match && matchOffer && matchOffer !== before) return matchOffer;
+      const match = data.find(l => String(getRow(l)) === String(row));
+      if (match) {
+        const newOffer = getOffer(match);
+        if (newOffer && newOffer !== before) return newOffer;
+      }
     } catch (e) {}
   }
   return null;
@@ -513,65 +565,78 @@ function flyOut(dir, done) {
 }
 
 /* ============================ СВАЙП ============================ */
+let drag = null;
+
+function startDrag(e, card, lead) {
+  if (e.target.closest('button')) return;        // Кнопки не перехватываем
+  if (e.target.closest('.js-offer')) return;     // Текстовый скролл не перехватываем, давая ему приоритет
+
+  const p = e.touches ? e.touches[0] : e;
+  drag = {
+    card, lead,
+    startX: p.clientX, startY: p.clientY,
+    dx: 0, dy: 0, decided: null,
+    stampOk: card.querySelector('.js-stamp-ok'),
+    stampNo: card.querySelector('.js-stamp-no'),
+  };
+  card.classList.remove('card-anim');
+
+  // Вешаем слушатели мыши динамически (только для десктопного дебага)
+  if (!e.touches) {
+    window.addEventListener('mousemove', moveDrag);
+    window.addEventListener('mouseup', endDrag);
+  }
+}
+
+function moveDrag(e) {
+  if (!drag) return;
+  const p = e.touches ? e.touches[0] : e;
+  drag.dx = p.clientX - drag.startX;
+  drag.dy = p.clientY - drag.startY;
+
+  // определяем направление один раз
+  if (drag.decided === null && (Math.abs(drag.dx) > 8 || Math.abs(drag.dy) > 8))
+    drag.decided = Math.abs(drag.dx) > Math.abs(drag.dy) ? 'x' : 'y';
+
+  // вертикаль → отдаём нативному скроллу, карточку не двигаем
+  if (drag.decided === 'y') return;
+  if (drag.decided !== 'x') return;
+
+  if (e.cancelable) e.preventDefault();
+  const rot = drag.dx / 18;
+  drag.card.style.transform = `translateX(${drag.dx}px) rotate(${rot}deg)`;
+  const prog = Math.min(Math.abs(drag.dx) / SWIPE_THRESHOLD, 1);
+  if (drag.dx > 0) { drag.stampOk.style.opacity = prog; drag.stampNo.style.opacity = 0; }
+  else              { drag.stampNo.style.opacity = prog; drag.stampOk.style.opacity = 0; }
+}
+
+function endDrag(e) {
+  if (!drag) return;
+  const d = drag;
+  drag = null;
+
+  // Чистим десктопные слушатели
+  window.removeEventListener('mousemove', moveDrag);
+  window.removeEventListener('mouseup', endDrag);
+
+  if (d.decided === 'x' && Math.abs(d.dx) > SWIPE_THRESHOLD) {
+    if (d.dx > 0) doApprove(d.lead);
+    else flyOut('left', () => advance());
+  } else {
+    d.card.classList.add('card-anim');
+    d.card.style.transform = '';
+    if (d.stampOk) d.stampOk.style.opacity = 0;
+    if (d.stampNo) d.stampNo.style.opacity = 0;
+  }
+}
+
 function bindDrag(card, lead) {
   if (!card) return;
-  const inner   = card.querySelector('.card-inner');
-  const stampOk = card.querySelector('.js-stamp-ok');
-  const stampNo = card.querySelector('.js-stamp-no');
-  const THRESH  = 110;
-
-  let startX = 0, startY = 0, dx = 0, dy = 0, dragging = false, decided = null;
-
-  const onDown = (e) => {
-    if (e.target.closest('button')) return;          // не перехватываем кнопки
-    if (e.target.closest('.js-offer') && e.target.closest('.js-offer').scrollHeight > e.target.closest('.js-offer').clientHeight) {
-      // позволяем скроллить длинный оффер — но свайп всё равно ловим по горизонтали
-    }
-    dragging = true; decided = null;
-    const p = e.touches ? e.touches[0] : e;
-    startX = p.clientX; startY = p.clientY;
-    card.classList.remove('card-anim');
-  };
-
-  const onMove = (e) => {
-    if (!dragging) return;
-    const p = e.touches ? e.touches[0] : e;
-    dx = p.clientX - startX;
-    dy = p.clientY - startY;
-
-    if (decided === null && (Math.abs(dx) > 8 || Math.abs(dy) > 8))
-      decided = Math.abs(dx) > Math.abs(dy) ? 'x' : 'y';
-    if (decided === 'y') return;                       // вертикальный жест → скролл оффера
-
-    if (e.cancelable) e.preventDefault();
-    const rot = dx / 18;
-    card.style.transform = `translateX(${dx}px) rotate(${rot}deg)`;
-    const prog = Math.min(Math.abs(dx) / THRESH, 1);
-    if (dx > 0) { stampOk.style.opacity = prog; stampNo.style.opacity = 0; }
-    else        { stampNo.style.opacity = prog; stampOk.style.opacity = 0; }
-  };
-
-  const onUp = () => {
-    if (!dragging) return;
-    dragging = false;
-    if (decided === 'x' && Math.abs(dx) > THRESH) {
-      if (dx > 0) doApprove(lead);
-      else flyOut('left', () => advance());
-    } else {
-      card.classList.add('card-anim');
-      card.style.transform = '';
-      stampOk.style.opacity = 0;
-      stampNo.style.opacity = 0;
-    }
-    dx = dy = 0;
-  };
-
-  card.addEventListener('touchstart', onDown, { passive: true });
-  card.addEventListener('touchmove',  onMove, { passive: false });
-  card.addEventListener('touchend',   onUp);
-  card.addEventListener('mousedown',  onDown);
-  window.addEventListener('mousemove', (e) => dragging && onMove(e));
-  window.addEventListener('mouseup',   onUp);
+  card.addEventListener('touchstart', (e) => startDrag(e, card, lead), { passive: true });
+  card.addEventListener('touchmove',  moveDrag, { passive: false });
+  card.addEventListener('touchend',   endDrag);
+  card.addEventListener('touchcancel', endDrag);
+  card.addEventListener('mousedown',  (e) => startDrag(e, card, lead));
 }
 
 /* ============================ СТАРТ ============================ */
